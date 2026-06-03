@@ -16,8 +16,10 @@ function Step2Interview({ interviewData, onFinish }) {
   const [isIntroPhase, setIsIntroPhase] = useState(true);
 
   const [isMicOn, setIsMicOn] = useState(true);
+  const isMicOnRef = useRef(true);
   const recognitionRef = useRef(null);
   const [isAIPlaying, setIsAIPlaying] = useState(false);
+  const isAIPlayingRef = useRef(false);
 
   const [currentIndex, setCurrentIndex] = useState(0);
   const [answer, setAnswer] = useState("");
@@ -27,6 +29,7 @@ function Step2Interview({ interviewData, onFinish }) {
   );
   const [selectedVoice, setSelectedVoice] = useState(null);
   const [isSubmitting, setIsSubmitting] = useState(false);
+  const isSubmittingRef = useRef(false);
   const [voiceGender, setVoiceGender] = useState("female");
   const [subtitle, setSubtitle] = useState("");
 
@@ -108,6 +111,7 @@ function Step2Interview({ interviewData, onFinish }) {
 
       utterance.onstart = () => {
         setIsAIPlaying(true);
+        isAIPlayingRef.current = true;
         stopMic()
         videoRef.current?.play();
       };
@@ -117,10 +121,11 @@ function Step2Interview({ interviewData, onFinish }) {
         videoRef.current?.pause();
         videoRef.current.currentTime = 0;
         setIsAIPlaying(false);
+        isAIPlayingRef.current = false;
 
 
 
-        if (isMicOn) {
+        if (isMicOnRef.current) {
           startMic();
         }
         setTimeout(() => {
@@ -162,7 +167,7 @@ function Step2Interview({ interviewData, onFinish }) {
 
         await speakText(currentQuestion.question);
 
-        if (isMicOn) {
+        if (isMicOnRef.current) {
           startMic();
         }
       }
@@ -179,7 +184,7 @@ function Step2Interview({ interviewData, onFinish }) {
   useEffect(() => {
     if (isIntroPhase) return;
     if (!currentQuestion) return;
-    
+
     const timer = setInterval(() => {
       setTimeLeft((prev) => {
         if (prev <= 1) {
@@ -196,16 +201,17 @@ function Step2Interview({ interviewData, onFinish }) {
   }, [isIntroPhase, currentIndex])
 
   useEffect(() => {
-  if (!isIntroPhase && currentQuestion) {
-    setTimeLeft(currentQuestion.timeLimit || 60);
-  }
-}, [currentIndex]);
+    if (!isIntroPhase && currentQuestion) {
+      setTimeLeft(currentQuestion.timeLimit || 60);
+    }
+  }, [currentIndex]);
 
 
   useEffect(() => {
-    if (!("webkitSpeechRecognition" in window)) return;
+    const SpeechRecognition = window.SpeechRecognition || window.webkitSpeechRecognition;
+    if (!SpeechRecognition) return;
 
-    const recognition = new window.webkitSpeechRecognition();
+    const recognition = new SpeechRecognition();
     recognition.lang = "en-US";
     recognition.continuous = true;
     recognition.interimResults = false;
@@ -217,13 +223,21 @@ function Step2Interview({ interviewData, onFinish }) {
       setAnswer((prev) => prev + " " + transcript);
     };
 
+    recognition.onend = () => {
+      if (isMicOnRef.current && !isAIPlayingRef.current && !isSubmittingRef.current) {
+        try {
+          recognition.start();
+        } catch (e) {}
+      }
+    };
+
     recognitionRef.current = recognition;
 
   }, []);
 
 
   const startMic = () => {
-    if (recognitionRef.current && !isAIPlaying) {
+    if (recognitionRef.current && !isAIPlayingRef.current) {
       try {
         recognitionRef.current.start();
       } catch { }
@@ -242,11 +256,13 @@ function Step2Interview({ interviewData, onFinish }) {
       startMic();
     }
     setIsMicOn(!isMicOn);
+    isMicOnRef.current = !isMicOn;
   };
 
 
   const submitAnswer = async () => {
     if (isSubmitting) return;
+    isSubmittingRef.current = true;
     stopMic()
     setIsSubmitting(true)
 
@@ -257,18 +273,20 @@ function Step2Interview({ interviewData, onFinish }) {
         answer,
         timeTaken:
           currentQuestion.timeLimit - timeLeft,
-      } , {withCredentials:true})
+      }, { withCredentials: true })
 
       setFeedback(result.data.feedback)
       speakText(result.data.feedback)
       setIsSubmitting(false)
+      isSubmittingRef.current = false;
     } catch (error) {
-console.log(error)
-setIsSubmitting(false)
+      console.log(error)
+      setIsSubmitting(false)
+      isSubmittingRef.current = false;
     }
   }
 
-  const handleNext =async () => {
+  const handleNext = async () => {
     setAnswer("");
     setFeedback("");
 
@@ -281,17 +299,18 @@ setIsSubmitting(false)
 
     setCurrentIndex(currentIndex + 1);
     setTimeout(() => {
-      if (isMicOn) startMic();
+      if (isMicOnRef.current) startMic();
     }, 500);
 
-   
+
   }
 
   const finishInterview = async () => {
     stopMic()
     setIsMicOn(false)
+    isMicOnRef.current = false;
     try {
-      const result = await axios.post(ServerUrl+ "/api/interview/finish" , { interviewId} , {withCredentials:true})
+      const result = await axios.post(ServerUrl + "/api/interview/finish", { interviewId }, { withCredentials: true })
 
       console.log(result.data)
       onFinish(result.data)
@@ -301,7 +320,7 @@ setIsSubmitting(false)
   }
 
 
-   useEffect(() => {
+  useEffect(() => {
     if (isIntroPhase) return;
     if (!currentQuestion) return;
 
@@ -412,35 +431,35 @@ setIsSubmitting(false)
             className="flex-1 bg-gray-100 p-4 sm:p-6 rounded-2xl resize-none outline-none border border-gray-200 focus:ring-2 focus:ring-emerald-500 transition text-gray-800" />
 
 
-         {!feedback ? ( <div className='flex items-center gap-4 mt-6'>
+          {!feedback ? (<div className='flex items-center gap-4 mt-6'>
             <motion.button
               onClick={toggleMic}
               whileTap={{ scale: 0.9 }}
               className='w-12 h-12 sm:w-14 sm:h-14 flex items-center justify-center rounded-full bg-black text-white shadow-lg'>
-              {isMicOn ? <FaMicrophone size={20} /> : <FaMicrophoneSlash size={20}/>}
+              {isMicOn ? <FaMicrophone size={20} /> : <FaMicrophoneSlash size={20} />}
             </motion.button>
 
             <motion.button
-            onClick={submitAnswer}
-            disabled={isSubmitting}
+              onClick={submitAnswer}
+              disabled={isSubmitting}
               whileTap={{ scale: 0.95 }}
               className='flex-1 bg-gradient-to-r from-emerald-600 to-teal-500 text-white py-3 sm:py-4 rounded-2xl shadow-lg hover:opacity-90 transition font-semibold disabled:bg-gray-500'>
-              {isSubmitting?"Submitting...":"Submit Answer"}
+              {isSubmitting ? "Submitting..." : "Submit Answer"}
 
             </motion.button>
 
-          </div>):(
-            <motion.div 
-             initial={{ opacity: 0 }}
+          </div>) : (
+            <motion.div
+              initial={{ opacity: 0 }}
               animate={{ opacity: 1 }}
-            className='mt-6 bg-emerald-50 border border-emerald-200 p-5 rounded-2xl shadow-sm'>
+              className='mt-6 bg-emerald-50 border border-emerald-200 p-5 rounded-2xl shadow-sm'>
               <p className='text-emerald-700 font-medium mb-4'>{feedback}</p>
 
               <button
-              onClick={handleNext}
+                onClick={handleNext}
 
-               className='w-full bg-gradient-to-r from-emerald-600 to-teal-500 text-white py-3 rounded-xl shadow-md hover:opacity-90 transition flex items-center justify-center gap-1'>
-                Next Question <BsArrowRight size={18}/>
+                className='w-full bg-gradient-to-r from-emerald-600 to-teal-500 text-white py-3 rounded-xl shadow-md hover:opacity-90 transition flex items-center justify-center gap-1'>
+                Next Question <BsArrowRight size={18} />
               </button>
 
             </motion.div>
